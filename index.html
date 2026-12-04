@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Pelacak Posisi Target & Pengguna - Blynk IoT</title>
+
+  <!-- Leaflet CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0f172a;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    /* Panel Informasi Mengambang */
+    .hud-panel {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 1000;
+      background: rgba(15, 23, 42, 0.92);
+      color: #f8fafc;
+      border-radius: 12px;
+      padding: 12px 14px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(6px);
+      font-size: 13px;
+      max-width: 480px;
+      margin: 0 auto;
+    }
+
+    .hud-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+      padding-bottom: 6px;
+    }
+
+    .hud-title {
+      font-weight: 700;
+      font-size: 14px;
+      color: #38bdf8;
+    }
+
+    .status-badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+      background: #334155;
+      color: #e2e8f0;
+    }
+
+    .status-ok { background: #15803d; color: #dcfce7; }
+    .status-err { background: #b91c1c; color: #fee2e2; }
+
+    .info-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 10px;
+      margin-bottom: 10px;
+    }
+
+    .info-item {
+      background: rgba(30, 41, 59, 0.85);
+      padding: 6px 8px;
+      border-radius: 8px;
+    }
+
+    .info-label {
+      font-size: 11px;
+      color: #94a3b8;
+      display: block;
+    }
+
+    .info-value {
+      font-weight: 600;
+      font-size: 12.5px;
+      color: #f1f5f9;
+      word-break: break-all;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      flex: 1;
+      min-width: 85px;
+      border: none;
+      border-radius: 8px;
+      padding: 7px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #ffffff;
+      background: #2563eb;
+      text-align: center;
+      text-decoration: none;
+    }
+
+    .btn:active { opacity: 0.85; }
+    .btn-target { background: #dc2626; }
+    .btn-user { background: #0284c7; }
+    .btn-maps { background: #059669; }
+
+    /* Marker Kustom */
+    .marker-target {
+      width: 18px;
+      height: 18px;
+      background: #ef4444;
+      border: 3px solid #ffffff;
+      border-radius: 50%;
+      box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.35);
+    }
+
+    .marker-user {
+      width: 16px;
+      height: 16px;
+      background: #3b82f6;
+      border: 3px solid #ffffff;
+      border-radius: 50%;
+      box-shadow: 0 0 0 5px rgba(59, 130, 246, 0.35);
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <div class="hud-panel">
+    <div class="hud-header">
+      <span class="hud-title">Navigasi Target & Pengguna</span>
+      <span id="statusBadge" class="status-badge">Menghubungkan...</span>
+    </div>
+
+    <div class="info-grid">
+      <div class="info-item">
+        <span class="info-label">Target (Blynk V1, V2)</span>
+        <span id="targetCoord" class="info-value">Menunggu data...</span>
+      </div>
+      <div class="info-item">
+        <span class="info-label">Posisi Anda (GPS HP)</span>
+        <span id="userCoord" class="info-value">Mencari GPS...</span>
+      </div>
+      <div class="info-item">
+        <span class="info-label">Jarak ke Target</span>
+        <span id="distanceVal" class="info-value">-</span>
+      </div>
+      <div class="info-item">
+        <span class="info-label">Arah Kompas (Bearing)</span>
+        <span id="bearingVal" class="info-value">-</span>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn" onclick="fitBoth()">Lihat Semua</button>
+      <button class="btn btn-target" onclick="focusTarget()">Target</button>
+      <button class="btn btn-user" onclick="focusUser()">Posisi Saya</button>
+      <a id="gmapsLink" class="btn btn-maps" href="#" target="_blank" rel="noopener">Google Maps</a>
+    </div>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <script>
+    // ================= KONFIGURASI BLYNK =================
+    const BLYNK_AUTH_TOKEN = "1PHrp-tIp3XWBWhfEMPFBkzW_pQ0sreP";
+    // Gunakan "blynk.cloud" atau ubah ke "sgp1.blynk.cloud" jika perlu server regional Asia
+    const BLYNK_SERVER = "blynk.cloud";
+    const PIN_LAT = "v1";
+    const PIN_LON = "v2";
+    const REFRESH_INTERVAL_MS = 5000; // Ambil data baru tiap 5 detik
+    // =====================================================
+
+    // Inisialisasi Peta (default menghadap area Surabaya - Selat Madura)
+    const map = L.map("map", { zoomControl: true }).setView([-7.282135, 112.79608], 13);
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap"
+    }).addTo(map);
+
+    const targetIcon = L.divIcon({
+      className: "",
+      html: '<div class="marker-target"></div>',
+      iconSize: [18, 18],
+      iconAnchor: [9, 9]
+    });
+
+    const userIcon = L.divIcon({
+      className: "",
+      html: '<div class="marker-user"></div>',
+      iconSize: [16, 16],
+      iconAnchor: [8, 8]
+    });
+
+    let targetMarker = null;
+    let userMarker = null;
+    let userAccuracyCircle = null;
+    let routeLine = null;
+
+    let targetPos = null; // [lat, lon]
+    let userPos = null;   // [lat, lon]
+    let hasInitialFit = false;
+
+    const statusBadge = document.getElementById("statusBadge");
+    const targetCoordEl = document.getElementById("targetCoord");
+    const userCoordEl = document.getElementById("userCoord");
+    const distanceEl = document.getElementById("distanceVal");
+    const bearingEl = document.getElementById("bearingVal");
+    const gmapsLink = document.getElementById("gmapsLink");
+
+    // 1. Ambil koordinat target dari Blynk HTTP REST API
+    async function fetchTargetFromBlynk() {
+      const url = `https://${BLYNK_SERVER}/external/api/get?token=${encodeURIComponent(BLYNK_AUTH_TOKEN)}&${PIN_LAT}&${PIN_LON}`;
+      try {
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        // Mendukung tipe datastream Double maupun String
+        const lat = parseFloat(data[PIN_LAT]);
+        const lon = parseFloat(data[PIN_LON]);
+
+        if (isNaN(lat) || isNaN(lon) || (lat === 0 && lon === 0)) {
+          statusBadge.textContent = "Data GPS Kosong";
+          statusBadge.className = "status-badge status-err";
+          return;
+        }
+
+        targetPos = [lat, lon];
+        targetCoordEl.textContent = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+        statusBadge.textContent = "Blynk Online";
+        statusBadge.className = "status-badge status-ok";
+
+        if (!targetMarker) {
+          targetMarker = L.marker(targetPos, { icon: targetIcon })
+            .addTo(map)
+            .bindPopup("<b>Posisi Target (Rumpon/ESP32)</b>");
+        } else {
+          targetMarker.setLatLng(targetPos);
+        }
+
+        updateNavigationUI();
+
+        if (!hasInitialFit) {
+          fitBoth();
+          hasInitialFit = true;
+        }
+      } catch (err) {
+        statusBadge.textContent = "Gagal Konek Blynk";
+        statusBadge.className = "status-badge status-err";
+        console.error("Blynk API error:", err);
+      }
+    }
+
+    // 2. Pantau posisi pengguna secara real-time via Geolocation API
+    function startUserLocationTracking() {
+      if (!navigator.geolocation) {
+        userCoordEl.textContent = "Browser tidak mendukung GPS";
+        return;
+      }
+
+      navigator.geolocation.watchPosition(
+        (pos) => {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+          const acc = pos.coords.accuracy;
+
+          userPos = [lat, lon];
+          userCoordEl.textContent = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+
+          if (!userMarker) {
+            userMarker = L.marker(userPos, { icon: userIcon })
+              .addTo(map)
+              .bindPopup("<b>Posisi Anda Sekarang</b>");
+            userAccuracyCircle = L.circle(userPos, {
+              radius: acc,
+              color: "#3b82f6",
+              fillColor: "#3b82f6",
+              fillOpacity: 0.12,
+              weight: 1
+            }).addTo(map);
+          } else {
+            userMarker.setLatLng(userPos);
+            userAccuracyCircle.setLatLng(userPos).setRadius(acc);
+          }
+
+          updateNavigationUI();
+        },
+        (err) => {
+          if (err.code === 1) {
+            userCoordEl.textContent = "Izin lokasi ditolak";
+          } else if (err.code === 2) {
+            userCoordEl.textContent = "Sinyal GPS HP tidak tersedia";
+          } else {
+            userCoordEl.textContent = "Gagal baca lokasi (wajib HTTPS)";
+          }
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 3000
+        }
+      );
+    }
+
+    // 3. Hitung jarak (Haversine), arah kompas (Bearing), & gambar garis penghubung
+    function updateNavigationUI() {
+      if (targetPos) {
+        if (userPos) {
+          gmapsLink.href = `https://www.google.com/maps/dir/?api=1&origin=${userPos[0]},${userPos[1]}&destination=${targetPos[0]},${targetPos[1]}`;
+        } else {
+          gmapsLink.href = `https://www.google.com/maps?q=${targetPos[0]},${targetPos[1]}`;
+        }
+      }
+
+      if (!targetPos || !userPos) return;
+
+      // Gambar / perbarui garis lurus antara pengguna dan target
+      if (!routeLine) {
+        routeLine = L.polyline([userPos, targetPos], {
+          color: "#38bdf8",
+          weight: 3,
+          dashArray: "8, 6"
+        }).addTo(map);
+      } else {
+        routeLine.setLatLngs([userPos, targetPos]);
+      }
+
+      const distMeters = calculateDistanceMeters(userPos[0], userPos[1], targetPos[0], targetPos[1]);
+      const distNM = distMeters / 1852;
+
+      if (distMeters < 1000) {
+        distanceEl.textContent = `${distMeters.toFixed(0)} m (${distNM.toFixed(2)} NM)`;
+      } else {
+        distanceEl.textContent = `${(distMeters / 1000).toFixed(2)} km (${distNM.toFixed(2)} NM)`;
+      }
+
+      const brg = calculateBearing(userPos[0], userPos[1], targetPos[0], targetPos[1]);
+      bearingEl.textContent = `${brg.toFixed(0)}° (${getCompassDirection(brg)})`;
+    }
+
+    function calculateDistanceMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function calculateBearing(lat1, lon1, lat2, lon2) {
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const toDeg = (rad) => (rad * 180) / Math.PI;
+      const dLon = toRad(lon2 - lon1);
+      const y = Math.sin(dLon) * Math.cos(toRad(lat2));
+      const x =
+        Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+        Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
+      return (toDeg(Math.atan2(y, x)) + 360) % 360;
+    }
+
+    function getCompassDirection(deg) {
+      const dirs = ["Utara", "Timur Laut", "Timur", "Tenggara", "Selatan", "Barat Daya", "Barat", "Barat Laut"];
+      return dirs[Math.round(deg / 45) % 8];
+    }
+
+    // 4. Fungsi Tombol Navigasi Peta
+    function fitBoth() {
+      if (targetPos && userPos) {
+        const bounds = L.latLngBounds([userPos, targetPos]);
+        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 17 });
+      } else if (targetPos) {
+        map.setView(targetPos, 16);
+      } else if (userPos) {
+        map.setView(userPos, 16);
+      }
+    }
+
+    function focusTarget() {
+      if (targetPos) map.setView(targetPos, 17);
+    }
+
+    function focusUser() {
+      if (userPos) map.setView(userPos, 17);
+    }
+
+    // Jalankan saat halaman terbuka
+    fetchTargetFromBlynk();
+    setInterval(fetchTargetFromBlynk, REFRESH_INTERVAL_MS);
+    startUserLocationTracking();
+  </script>
+</body>
+</html>
